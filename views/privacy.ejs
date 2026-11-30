@@ -61,7 +61,10 @@
 
     <section>
       <h2>Backups</h2>
-      <p>The database is copied every night; each copy is kept for 30 days.</p>
+      <p>The database is copied every night; each copy is kept for 30 days<% if (offsiteBackupMonths) { %>, and one copy a
+        month is kept for <%= offsiteBackupMonths %> months on a separate backup server<% } %>. A deleted account stays in
+        these copies until they expire. They are only used to recover from a failure: if one is ever restored, the
+        accounts deleted since are deleted again before the site is back online.</p>
     </section>
 
     <section>

@@ -17,7 +17,7 @@
 # Each run uploads to the remote:
 #   daily/<YYYY-MM-DD>/   the app's newest nightly database backup (a consistent copy, checked first) as
 #                         database.sqlite, plus settings.json, roles.json, branding/ and palettes/ (logo, favicon,
-#                         custom palettes) and the checkout's .env
+#                         custom palettes), deleted-accounts.jsonl and the checkout's .env
 #   monthly/<YYYY-MM>/    the same, from the first run of each month
 #   uploads/current/      a mirror of data/uploads; files deleted or replaced on the server move to
 #                         uploads/deleted/<YYYY-MM-DD>/
@@ -27,7 +27,9 @@
 #
 # A restore never touches the live install: it fills an empty folder with .env and data/ (database.db,
 # settings.json, roles.json, branding/, palettes/, uploads/), which can then be started on its own or copied over the live one.
-# Uploads always come from uploads/current. LINKSNIP_BACKUP_DATE (YYYY-MM-DD) overrides today's date, for tests.
+# Uploads always come from uploads/current. data/deleted-accounts.jsonl (accounts the app deletes again at startup)
+# joins the lists of the copy restored, the newest daily copy and the live install, so an older copy never brings
+# back an account deleted since. LINKSNIP_BACKUP_DATE (YYYY-MM-DD) overrides today's date, for tests.
 set -euo pipefail
 
 # Config file values apply where the environment has none. They're read as text, never run.
@@ -51,6 +53,7 @@ STATUS="${LINKSNIP_BACKUP_STATUS:-/var/lib/linksnip-backup/last-success}"
 LOCK="${LINKSNIP_BACKUP_LOCK:-/run/lock/linksnip-backup.lock}"
 TODAY="${LINKSNIP_BACKUP_DATE:-$(date -u +%F)}"
 DATA="$DIR/data"
+DELETED_LIST=deleted-accounts.jsonl
 
 mkdir -p "$(dirname "$LOG")"
 exec >> "$LOG" 2> >(tee -a "$LOG" >&2)
@@ -98,7 +101,7 @@ backup() {
   local stage="$STAGE"
   chmod 700 "$stage"
   cp "$newest" "$stage/database.sqlite"
-  for f in settings.json roles.json; do [ ! -f "$DATA/$f" ] || cp "$DATA/$f" "$stage/"; done
+  for f in settings.json roles.json "$DELETED_LIST"; do [ ! -f "$DATA/$f" ] || cp "$DATA/$f" "$stage/"; done
   for d in branding palettes; do [ ! -d "$DATA/$d" ] || cp -r "$DATA/$d" "$stage/"; done
   [ ! -f "$DIR/.env" ] || cp "$DIR/.env" "$stage/.env"
 
@@ -127,6 +130,21 @@ backup() {
   log "backup $TODAY done (database: $name)"
 }
 
+# Every deletion known, in order: the copy restored ($dest/.incoming), the newest daily copy, the live install
+restore_deleted_list() {
+  local dest="$1" src="$2" newest lists=()
+  [ ! -f "$dest/.incoming/$DELETED_LIST" ] || lists+=("$dest/.incoming/$DELETED_LIST")
+  newest="$(folders daily | LC_ALL=C sort | tail -n 1)"
+  if [ -n "$newest" ] && [ "daily/$newest" != "$src" ]; then
+    rclone copy "$(at "daily/$newest/$DELETED_LIST")" "$dest/.newest" 2>/dev/null || true
+    [ ! -f "$dest/.newest/$DELETED_LIST" ] || lists+=("$dest/.newest/$DELETED_LIST")
+  fi
+  [ ! -f "$DATA/$DELETED_LIST" ] || lists+=("$DATA/$DELETED_LIST")
+  [ ${#lists[@]} -gt 0 ] || return 0
+  awk 'NF && !seen[$0]++' "${lists[@]}" > "$dest/data/$DELETED_LIST"
+  chmod 600 "$dest/data/$DELETED_LIST"
+}
+
 restore() {
   local dest="${1:-}" which="${2:-}" src owner
   [ -n "$dest" ] || fail "usage: linksnip-backup restore <empty folder> [YYYY-MM-DD | YYYY-MM]"
@@ -148,7 +166,8 @@ restore() {
   for f in settings.json roles.json; do [ ! -f "$dest/.incoming/$f" ] || mv "$dest/.incoming/$f" "$dest/data/"; done
   for d in branding palettes; do [ ! -d "$dest/.incoming/$d" ] || mv "$dest/.incoming/$d" "$dest/data/"; done
   [ ! -f "$dest/.incoming/.env" ] || { mv "$dest/.incoming/.env" "$dest/.env"; chmod 600 "$dest/.env"; }
-  rm -rf "$dest/.incoming"
+  restore_deleted_list "$dest" "$src"
+  rm -rf "$dest/.incoming" "$dest/.newest"
   if [ -n "$(rclone lsf "$(at uploads/current)" 2>/dev/null || true)" ]; then
     rclone copy "$(at uploads/current)" "$dest/data/uploads"
   fi

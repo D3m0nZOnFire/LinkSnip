@@ -4,6 +4,33 @@ Every release of LinkSnip, newest first. The format follows [Keep a Changelog](h
 and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a new major version (2.0.0) is the
 only one that may need more than "pull and restart", and its Upgrading section says what.
 
+## [1.9.2] - 2026-11-30
+
+### Upgrading
+
+- `docker compose pull && docker compose up -d`. Nothing else to do for the app.
+- With `docker/backup/linksnip-backup` or `docker/deploy/linksnip-deploy` installed, install the new versions
+  (`install -m 755 … /usr/local/bin/`), and run `linksnip-deploy prune` nightly from cron (as root).
+- If your off-site backup keeps monthly copies, set `retention.offsiteBackupMonths` (Admin → Settings → Retention) so
+  the privacy page says how long.
+
+### Added
+
+- Deleted accounts stay deleted after a backup is restored: each deletion is listed in
+  `DATA_DIR/deleted-accounts.jsonl` (account ID and sign-up date only), and at startup LinkSnip deletes those accounts
+  again, with their items, if a restored database brought them back. A newer account that got the same ID is left
+  alone.
+- `linksnip-backup` copies that list every night and, on restore, joins the lists of the copy restored, the newest
+  copy and the live install, so an older copy never brings back an account deleted since.
+- `linksnip-deploy prune`: pre-deploy snapshots are kept 10 at most and now also 30 days at most
+  (`LINKSNIP_SNAPSHOT_MAX_DAYS`), at each deploy and nightly.
+- `retention.offsiteBackupMonths`: how long your off-site backup keeps a monthly copy, shown on the privacy page.
+
+### Changed
+
+- The privacy page's Backups section says that a deleted account stays in the backups until they expire, and is
+  deleted again if one is restored.
+
 ## [1.9.1] - 2026-11-10
 
 ### Upgrading
@@ -461,6 +488,7 @@ Docker container with SQLite and one data folder.
 - A first-run setup page with a one-time code, and `npm run admin` for admins from the command line.
 - Reports and quarantine; nightly online backups, `/healthz`, a non-root container, optional HTTPS with Caddy.
 
+[1.9.2]: https://github.com/D3m0nZOnFire/LinkSnip/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/D3m0nZOnFire/LinkSnip/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/D3m0nZOnFire/LinkSnip/compare/v1.8.2...v1.9.0
 [1.8.2]: https://github.com/D3m0nZOnFire/LinkSnip/compare/v1.8.1...v1.8.2

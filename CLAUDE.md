@@ -104,6 +104,9 @@ docker compose up -d   # run the image (see docs/DEPLOYMENT.md)
 - **`services/accountDeletion.js`** `deleteAccount(userId)` (Settings → Delete account, Admin → Users → Delete):
   deletes the personal links, bundles, pastes and files (uploads too) and the user; tags and the bio page cascade,
   the items' analytics/share links/reports/tags go through the delete triggers. Team items stay, creator NULL.
+  It first appends `{ id, createdAt, deletedAt }` to `DATA_DIR/deleted-accounts.jsonl` (`paths.DELETED_ACCOUNTS_PATH`;
+  can't write it → nothing deleted). `reapplyDeletions()` (called in `app.js` right after the database opens) deletes
+  again the listed accounts a restored backup brought back, matching ID **and** `createdAt` (a reused ID is left alone).
 
 - **Mail** (`services/mailService.js`, optional): `app.js` calls `configure(readMailConfig())`; `isEnabled()`,
   `link(path)` (always `PUBLIC_URL` + path, never the `Host` header), `send()` (awaits, rejects), `deliver()`
@@ -558,9 +561,11 @@ share links and old mail links (`UserToken.deleteExpired`) · 5:30 expired files
   `:X.Y.Z`, `:X.Y`, `:X` and `:latest` (`tests/unit/ci/dockerImage.test.js`).
 - Deploys (maintainer): a `vX.Y.Z` tag → `docker-publish.yml` → `deploy.yml` → forced-command SSH key →
   `docker/deploy/linksnip-deploy` on the server (installed by hand in `/usr/local/bin`): snapshot of DB + settings,
-  build, 60 s health wait, and on failure the snapshot and the previous code are restored.
+  build, 60 s health wait, and on failure the snapshot and the previous code are restored. Snapshots: 10 at most, 30
+  days at most (`linksnip-deploy prune`, nightly cron too; `tests/unit/ops/linksnipDeploy.test.js`).
 - Off-site backups: `docker/backup/linksnip-backup` (rclone; daily/monthly copies of the nightly DB backup, settings,
-  roles, `.env`, mirrored uploads; `restore` into an empty folder). Tests: `tests/unit/ops/linksnipBackup.test.js`
+  roles, `deleted-accounts.jsonl`, `.env`, mirrored uploads; `restore` into an empty folder, joining the deleted-accounts
+  lists of the copy restored, the newest copy and the live install). Tests: `tests/unit/ops/linksnipBackup.test.js`
   (need `rclone` + `sqlite3`; skipped locally without them, CI installs them).
 - CI (`.github/workflows/ci.yml`): tests + image smoke test. `pr-status.yml` + `.github/scripts/prStatus.js` label PRs
   (`work-in-progress` / `ready-to-test` / `needs-fixes`). `docker-publish.yml` pushes to GHCR on `vX.Y.Z` tags.

@@ -3,6 +3,7 @@
 #
 #   linksnip-deploy vX.Y.Z              deploy that tag
 #   linksnip-deploy restore <snapshot>  put a snapshot's database and settings back (root only)
+#   linksnip-deploy prune               delete old snapshots (run nightly from cron, as root)
 #
 # Install as root: install -m 755 docker/deploy/linksnip-deploy /usr/local/bin/
 # The maintainer's GitHub Actions call it through a forced-command SSH key for the deployer
@@ -15,9 +16,13 @@
 # again. Migrations are one-way, so rolling back the code alone would leave the old version on
 # a database it may not understand. Changes made between the snapshot and the rollback are
 # only in failed-state/. A manual restore keeps the files it replaces in replaced-<time>/.
+# Snapshots hold the whole database, deleted accounts included, so they are kept by number
+# ($KEEP_SNAPSHOTS) and by age ($SNAPSHOT_MAX_DAYS days, after the time in their name): at each
+# deploy, and nightly with `prune`.
 #
 # For a test copy, root can point it elsewhere (sudo resets the environment, so the SSH key can't):
-# LINKSNIP_DIR, LINKSNIP_SNAPSHOTS, LINKSNIP_DEPLOY_LOG, LINKSNIP_HEALTH_TIMEOUT, LINKSNIP_KEEP_SNAPSHOTS.
+# LINKSNIP_DIR, LINKSNIP_SNAPSHOTS, LINKSNIP_DEPLOY_LOG, LINKSNIP_HEALTH_TIMEOUT, LINKSNIP_KEEP_SNAPSHOTS,
+# LINKSNIP_SNAPSHOT_MAX_DAYS.
 set -euo pipefail
 
 DIR="${LINKSNIP_DIR:-/srv/linksnip}"
@@ -25,6 +30,7 @@ SNAPSHOTS="${LINKSNIP_SNAPSHOTS:-/srv/linksnip-snapshots}"
 LOG="${LINKSNIP_DEPLOY_LOG:-/var/log/linksnip-deploy.log}"
 HEALTH_TIMEOUT="${LINKSNIP_HEALTH_TIMEOUT:-60}"
 KEEP_SNAPSHOTS="${LINKSNIP_KEEP_SNAPSHOTS:-10}"
+SNAPSHOT_MAX_DAYS="${LINKSNIP_SNAPSHOT_MAX_DAYS:-30}"
 DATA="$DIR/data"
 STATE_FILES=(settings.json roles.json)
 
@@ -32,6 +38,10 @@ exec >> "$LOG" 2> >(tee -a "$LOG" >&2)
 log() { echo "$(date -u +%FT%TZ) $*"; }
 fail() { log "FAILED: $*"; echo "deploy failed: $*" >&2; exit 1; }
 say() { log "$*"; echo "$*" >&2; } # to the log and to the caller (the Actions job output)
+
+for var in KEEP_SNAPSHOTS SNAPSHOT_MAX_DAYS; do
+  [[ ${!var} =~ ^[1-9][0-9]*$ ]] || fail "LINKSNIP_$var must be a whole number (1 or more)"
+done
 
 cd "$DIR"
 container() { docker compose ps -q linksnip 2>/dev/null; }
@@ -79,11 +89,28 @@ restore_files() {
   return 0
 }
 
+# Keep the newest $KEEP_SNAPSHOTS, none older than $SNAPSHOT_MAX_DAYS days. Folders not named <YYYYMMDDTHHMMSSZ>-…
+# are left alone.
 prune_snapshots() {
-  local old
-  old=$(find "$SNAPSHOTS" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -r | tail -n +"$((KEEP_SNAPSHOTS + 1))")
-  for d in $old; do rm -rf "${SNAPSHOTS:?}/$d"; done
+  [ -d "$SNAPSHOTS" ] || return 0
+  local name n=0 cutoff t
+  cutoff=$(( $(date +%s) - SNAPSHOT_MAX_DAYS * 86400 ))
+  while IFS= read -r name; do
+    [[ $name =~ ^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z- ]] || continue
+    n=$((n + 1))
+    t=$(date -u -d "${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]} ${BASH_REMATCH[4]}:${BASH_REMATCH[5]}:${BASH_REMATCH[6]}" +%s)
+    if [ "$n" -gt "$KEEP_SNAPSHOTS" ] || [ "$t" -lt "$cutoff" ]; then
+      rm -rf "${SNAPSHOTS:?}/$name"
+      log "deleted snapshot $name"
+    fi
+  done < <(find "$SNAPSHOTS" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | LC_ALL=C sort -r)
 }
+
+# ── prune: nightly from cron ──
+if [ "${1:-}" = prune ]; then
+  prune_snapshots
+  exit 0
+fi
 
 # ── restore <snapshot>: manual, root only (the deployer's SSH key never gets here) ──
 if [ "${1:-}" = restore ]; then

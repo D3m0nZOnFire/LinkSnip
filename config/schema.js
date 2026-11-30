@@ -82,6 +82,10 @@ const SETTINGS = {
     type: 'integer', min: 0, default: 90, env: 'EXPIRED_URL_GRACE_PERIOD_DAYS',
     description: "Days an expired registered user's link or paste is kept before it is deleted."
   },
+  'retention.offsiteBackupMonths': {
+    type: 'integer', min: 1, nullable: true, default: null,
+    description: 'Months your off-site backup keeps one copy a month (LINKSNIP_BACKUP_KEEP_MONTHLY of docker/backup/linksnip-backup). LinkSnip does not make these copies: this only tells the privacy page. null: no monthly copies are mentioned.'
+  },
   'legal.contact': {
     type: 'string', maxLength: 200, default: '',
     description: 'Where people report abuse and send privacy requests: an e-mail address or an https:// page. Shown on /privacy and /terms (empty: they say to contact the administrator).'

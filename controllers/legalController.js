@@ -35,6 +35,7 @@ class LegalController {
       geo: configService.get('geo.enabled'),
       analyticsDays: configService.get('retention.analyticsDays'),
       auditLogDays: configService.get('retention.auditLogDays'),
+      offsiteBackupMonths: configService.get('retention.offsiteBackupMonths'),
       bioPages: isEnabled('bioPages'),
       files: isEnabled('files')
     });
