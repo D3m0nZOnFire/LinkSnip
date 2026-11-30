@@ -28,6 +28,8 @@ only one that may need more than "pull and restart", and its Upgrading section s
 
 ### Changed
 
+- Dependencies: better-sqlite3 13.2.0, nodemailer 10.6.1, dotenv 18.0.10, express-rate-limit 8.7.5, mmdb-lib 3.0.5,
+  papaparse 5.7.1; Caddy 2.11.9 in the optional `caddy` profile.
 - The privacy page's Backups section says that a deleted account stays in the backups until they expire, and is
   deleted again if one is restored.
 
