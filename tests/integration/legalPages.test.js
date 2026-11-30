@@ -86,6 +86,28 @@ describe('/privacy', () => {
     expect(await get('/privacy')).toMatch(/60 days/);
   });
 
+  describe('backups', () => {
+    // As a reader sees it: the template wraps lines, the browser collapses the whitespace
+    const section = html => html.slice(html.indexOf('<h2>Backups</h2>'), html.indexOf('</section>', html.indexOf('<h2>Backups</h2>'))).replace(/\s+/g, ' ');
+
+    it('gives 30 days and no monthly copies by default', async () => {
+      const text = section(await get('/privacy'));
+      expect(text).toMatch(/30 days/);
+      expect(text).not.toMatch(/month/);
+    });
+
+    it('gives the off-site monthly copies when retention.offsiteBackupMonths is set', async () => {
+      setSettings({ retention: { offsiteBackupMonths: 12 } });
+      expect(section(await get('/privacy'))).toMatch(/one copy a month is kept for 12 months/);
+    });
+
+    it('says a deleted account stays in them until they expire, and is deleted again after a restore', async () => {
+      const text = section(await get('/privacy'));
+      expect(text).toMatch(/deleted account stays in these copies until they expire/i);
+      expect(text).toMatch(/restored/);
+    });
+  });
+
   it('names the icon servers only while bio pages are on', async () => {
     expect(await get('/privacy')).toContain('unpkg.com');
     setSettings({ features: { bioPages: false } });

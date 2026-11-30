@@ -19,7 +19,7 @@ describe('docs/PRIVACY.md', () => {
 
   it('covers the analytics switch and the retention settings', () => {
     const text = privacy();
-    ['features.analytics', 'retention.analyticsDays', 'retention.auditLogDays', 'geo.enabled'].forEach(key =>
+    ['features.analytics', 'retention.analyticsDays', 'retention.auditLogDays', 'retention.offsiteBackupMonths', 'geo.enabled'].forEach(key =>
       expect(text).toContain(`\`${key}\``));
   });
 });

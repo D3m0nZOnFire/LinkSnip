@@ -34,6 +34,8 @@ module.exports = {
   BACKUPS_DIR: path.join(DATA_DIR, 'backups'),
   SETTINGS_PATH: path.join(DATA_DIR, 'settings.json'),
   ROLES_PATH: path.join(DATA_DIR, 'roles.json'),
+  // Deleted accounts (ID + sign-up date), re-deleted at startup if a restored backup brings them back
+  DELETED_ACCOUNTS_PATH: path.join(DATA_DIR, 'deleted-accounts.jsonl'),
   GEO_DIR: path.join(DATA_DIR, 'geo'),
   GEO_DB_PATH: path.join(DATA_DIR, 'geo', 'dbip-country-lite.mmdb'),
   BRANDING_DIR: path.join(DATA_DIR, 'branding'),

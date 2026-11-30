@@ -26,6 +26,10 @@ configService.watch();
 // Initialize database (creates tables if they don't exist)
 const db = require('./config/database');
 
+// Accounts deleted after the backup this database may come from: delete them again before anything is served
+const redeleted = require('./services/accountDeletion').reapplyDeletions();
+if (redeleted.length) console.log(`🗑️  Deleted again ${redeleted.length} account(s) a restored backup brought back (IDs ${redeleted.join(', ')})`);
+
 // Mail (address verification, password reset): optional
 require('./services/mailService').configure(MAIL_CONFIG);
 console.log(MAIL_CONFIG

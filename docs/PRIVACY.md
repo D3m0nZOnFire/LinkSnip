@@ -26,6 +26,7 @@ users or visitors anywhere: there is no telemetry, no analytics service and no u
 | **Audit log** | Security and admin events (logins, failed logins, admin actions, setting changes) with the **IP address in plain text** and the user agent | Finding out who did what after an incident | `retention.auditLogDays` (90 days by default) |
 | **Rate limits** | Request counts per IP address or user | Stopping abuse and password guessing | In memory only, 15 minutes to 1 hour; gone on restart |
 | **Backups** | A full copy of the database every night (`DATA_DIR/backups`) | Recovery | 30 days |
+| **Deleted accounts** | Per deleted account: its ID, sign-up date and when it was deleted (`DATA_DIR/deleted-accounts.jsonl`) | Deleting the account again at startup if a restored backup brings it back | Kept, so any older backup can be restored safely |
 
 **IP addresses.** Outside the audit log, IPs are never stored. Visits and reports keep
 HMAC(`IP_HASH_SECRET`, SHA-256(IP)): enough to count unique visitors and allow one report per person, but a copy of
@@ -61,7 +62,9 @@ api.github.com for the list of icons. Those servers see the visitor's IP address
 | `features.reports` off | Nobody can report anything, so no reporter hashes are stored. |
 
 Off-site copies of the backups (for example `docker/backup/linksnip-backup`) are yours to configure, and their
-retention is yours too.
+retention is yours too. If they keep monthly copies, set `retention.offsiteBackupMonths` so `/privacy` says how long.
+`docker/backup/linksnip-backup` copies `deleted-accounts.jsonl` and, on restore, joins it with the newest copy's and
+the live one's.
 
 ## Deleting data
 
@@ -70,4 +73,8 @@ retention is yours too.
   team stay with the team, without a creator.
 - **An admin** can delete any account (Admin → Users) or item (Admin → Items).
 - **Not deleted with the account:** audit log entries (they expire with `retention.auditLogDays`) and the nightly
-  backups (30 days).
+  backups (30 days, plus your off-site copies). Backups aren't edited; the account disappears from them when they
+  expire. Each deletion is listed in `deleted-accounts.jsonl` (ID and sign-up date), and LinkSnip deletes those
+  accounts again at startup, so restoring an older backup never brings a deleted account back.
+- **Pre-deploy snapshots** (`docker/deploy/linksnip-deploy`) are kept 10 at most and 30 days at most
+  (`linksnip-deploy prune`, nightly from cron).

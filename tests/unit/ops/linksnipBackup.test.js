@@ -267,6 +267,58 @@ describeTools('linksnip-backup', () => {
     });
   });
 
+  // data/deleted-accounts.jsonl: the app re-deletes those accounts at startup, so a restored copy must bring the
+  // newest list, never an older one (a restore from last month would otherwise bring deleted accounts back)
+  describe('the list of deleted accounts', () => {
+    const LIST = 'deleted-accounts.jsonl';
+    const line = id => `{"id":${id},"createdAt":"2026-01-0${id} 10:00:00","deletedAt":"2026-10-0${id}T12:00:00.000Z"}\n`;
+    const lines = file => read(file).trim().split('\n');
+
+    it('goes into the daily copy', () => {
+      appBackup();
+      fs.writeFileSync(path.join(data, LIST), line(1));
+      backupOn('2026-10-01');
+      expect(read(path.join(remote, 'daily', '2026-10-01', LIST))).toBe(line(1));
+    });
+
+    it('a restore brings every deletion known: the copy restored, the newest copy and the live install', () => {
+      appBackup('database-backup-2026-10-01T03-00-00-000Z.sqlite', ['day1']);
+      fs.writeFileSync(path.join(data, LIST), line(1));
+      backupOn('2026-10-01');
+      appBackup('database-backup-2026-10-02T03-00-00-000Z.sqlite', ['day2']);
+      fs.appendFileSync(path.join(data, LIST), line(2));
+      backupOn('2026-10-02');
+      fs.appendFileSync(path.join(data, LIST), line(3)); // deleted after the last backup
+
+      const dest = path.join(tmp, 'restored-old');
+      expect(run(['restore', dest, '2026-10-01']).status).toBe(0);
+
+      expect(slugs(path.join(dest, 'data', 'database.db'))).toEqual(['day1']);
+      expect(lines(path.join(dest, 'data', LIST))).toEqual([line(1), line(2), line(3)].map(l => l.trim()));
+    });
+
+    it('a restore without the live install still takes the newest copy\'s list', () => {
+      appBackup('database-backup-2026-10-01T03-00-00-000Z.sqlite', ['day1']);
+      backupOn('2026-10-01');
+      appBackup('database-backup-2026-10-02T03-00-00-000Z.sqlite', ['day2']);
+      fs.writeFileSync(path.join(data, LIST), line(2));
+      backupOn('2026-10-02');
+      fs.rmSync(dir, { recursive: true }); // the server is gone
+
+      const dest = path.join(tmp, 'restored-elsewhere');
+      expect(run(['restore', dest, '2026-10']).status).toBe(0);
+      expect(lines(path.join(dest, 'data', LIST))).toEqual([line(2).trim()]);
+    });
+
+    it('no list anywhere: none is made', () => {
+      appBackup();
+      backupOn('2026-10-01');
+      const dest = path.join(tmp, 'restored-none');
+      expect(run(['restore', dest]).status).toBe(0);
+      expect(fs.existsSync(path.join(dest, 'data', LIST))).toBe(false);
+    });
+  });
+
   it('works through an encrypted remote: no readable names or contents, and restores', () => {
     const store = path.join(tmp, 'store');
     const obscure = p => execFileSync('rclone', ['obscure', p], { encoding: 'utf8' }).trim();

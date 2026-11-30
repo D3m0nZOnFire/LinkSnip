@@ -130,3 +130,77 @@ describe('both ways to delete an account use it', () => {
     expect(JSON.parse(log.details)).toMatchObject({ items: { url: 1, bundle: 1, paste: 1, file: 1 } });
   });
 });
+
+describe('the list of deleted accounts (re-applied after a backup is restored)', () => {
+  const { reapplyDeletions } = require('../../../services/accountDeletion');
+  const listPath = () => paths.DELETED_ACCOUNTS_PATH;
+  const entries = () => fs.readFileSync(listPath(), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  const userRow = id => db().prepare('SELECT * FROM users WHERE id = ?').get(id);
+  // A restored backup brings the row back exactly as it was
+  const putBack = row => {
+    const cols = Object.keys(row);
+    db().prepare(`INSERT INTO users (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...cols.map(c => row[c]));
+  };
+
+  afterEach(() => fs.rmSync(listPath(), { force: true }));
+
+  it('lives in DATA_DIR', () => {
+    expect(path.dirname(listPath())).toBe(paths.DATA_DIR);
+  });
+
+  it('records each deletion with the account ID and sign-up date only', () => {
+    const before = userRow(alice.id);
+    deleteAccount(alice.id);
+    const [entry] = entries();
+    expect(Object.keys(entry).sort()).toEqual(['createdAt', 'deletedAt', 'id']);
+    expect(entry).toMatchObject({ id: alice.id, createdAt: before.createdAt });
+    expect(Date.parse(entry.deletedAt)).not.toBeNaN();
+    expect(fs.readFileSync(listPath(), 'utf8')).not.toContain('alice');
+  });
+
+  it('appends: every deletion stays in the list', () => {
+    deleteAccount(alice.id);
+    deleteAccount(bob.id);
+    expect(entries().map(e => e.id)).toEqual([alice.id, bob.id]);
+  });
+
+  it('deletes nothing when the list cannot be written', () => {
+    fs.mkdirSync(listPath()); // a folder in its place: appending fails
+    try {
+      expect(() => deleteAccount(alice.id)).toThrow();
+      expect(count('users', 'id = ?', alice.id)).toBe(1);
+    } finally {
+      fs.rmSync(listPath(), { recursive: true, force: true });
+    }
+  });
+
+  it('deletes again an account a restored backup brought back, with its items', () => {
+    const row = userRow(alice.id);
+    deleteAccount(alice.id);
+    putBack(row);
+    createTestUrl({ slug: 'back-again', creatorId: alice.id });
+
+    expect(reapplyDeletions()).toEqual([alice.id]);
+    expect(count('users', 'id = ?', alice.id)).toBe(0);
+    expect(count('urls', "slug = 'back-again'")).toBe(0);
+    expect(entries()).toHaveLength(1); // not listed twice
+  });
+
+  it('leaves alone a new account that got the same ID (different sign-up date)', () => {
+    const row = userRow(alice.id);
+    deleteAccount(alice.id);
+    putBack({ ...row, username: 'newcomer', createdAt: '2099-01-01 00:00:00' });
+
+    expect(reapplyDeletions()).toEqual([]);
+    expect(count('users', 'id = ?', alice.id)).toBe(1);
+  });
+
+  it('does nothing without a list, and skips lines it cannot read', () => {
+    expect(reapplyDeletions()).toEqual([]);
+    const row = userRow(alice.id);
+    deleteAccount(alice.id);
+    putBack(row);
+    fs.appendFileSync(listPath(), 'not json\n{"id":"x"}\n');
+    expect(reapplyDeletions()).toEqual([alice.id]);
+  });
+});
